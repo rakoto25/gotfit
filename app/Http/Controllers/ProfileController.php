@@ -415,28 +415,12 @@ class ProfileController extends Controller
 
     private function getPhotoUrl(User $user)
     {
-        if (Schema::hasColumn('users', 'photo_url') && ! empty($user->photo_url)) {
-            return $user->photo_url;
-        }
-
-        if (Schema::hasColumn('users', 'photo') && ! empty($user->photo)) {
-            return asset('storage/'.$user->photo);
-        }
-
-        return null;
+        return $user->photo_url;
     }
 
     private function getCoverPhotoUrl(User $user)
     {
-        if (Schema::hasColumn('users', 'cover_photo_url') && ! empty($user->cover_photo_url)) {
-            return $user->cover_photo_url;
-        }
-
-        if (Schema::hasColumn('users', 'cover_photo') && ! empty($user->cover_photo)) {
-            return asset('storage/'.$user->cover_photo);
-        }
-
-        return null;
+        return $user->cover_photo_url;
     }
 
     private function getPresentationVideoUrl(User $user)

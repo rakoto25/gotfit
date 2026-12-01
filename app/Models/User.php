@@ -102,7 +102,7 @@ class User extends Authenticatable
             return $this->google_avatar_url;
         }
 
-        return asset('storage/'.$this->photo);
+        return route('media.show', ['path' => $this->photo]);
     }
 
     /**
@@ -114,7 +114,7 @@ class User extends Authenticatable
             return null;
         }
 
-        return asset('storage/'.$this->cover_photo);
+        return route('media.show', ['path' => $this->cover_photo]);
     }
 
     /**

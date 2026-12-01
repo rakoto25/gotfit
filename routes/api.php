@@ -25,6 +25,7 @@ use App\Http\Controllers\PackController;
 use App\Http\Controllers\PayementController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicConfigController;
+use App\Http\Controllers\PublicMediaController;
 use App\Http\Controllers\PushTokenController;
 use App\Http\Controllers\ReservationController;
 use App\Http\Controllers\ReviewController;
@@ -135,6 +136,9 @@ Route::post('/auth/google', [SocialAuthController::class, 'google'])
 Route::get('/annonces', [AnnonceController::class, 'index']);
 Route::get('/annonces/{id}/detail', [AnnonceController::class, 'detailAnnonce'])->whereNumber('id');
 Route::get('/public-config', PublicConfigController::class)->middleware('throttle:60,1');
+Route::get('/media/{path}', PublicMediaController::class)
+    ->where('path', '(?:profiles|covers)/.*')
+    ->name('media.show');
 
 /*
 |--------------------------------------------------------------------------

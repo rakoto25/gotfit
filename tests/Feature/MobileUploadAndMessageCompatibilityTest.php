@@ -39,6 +39,41 @@ class MobileUploadAndMessageCompatibilityTest extends TestCase
         Storage::disk('public')->assertExists($storedPhoto);
     }
 
+    public function test_profile_and_cover_photos_are_served_without_a_public_storage_symlink(): void
+    {
+        Storage::fake('public');
+
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        $response = $this->post('/api/profile/update', [
+            'photo' => UploadedFile::fake()->image('profil.png', 600, 600),
+            'cover_photo' => UploadedFile::fake()->image('couverture.jpg', 1600, 900),
+        ], [
+            'Accept' => 'application/json',
+        ]);
+
+        $response->assertOk();
+
+        $updatedUser = $user->fresh();
+        $photoUrl = route('media.show', ['path' => $updatedUser->photo]);
+        $coverPhotoUrl = route('media.show', ['path' => $updatedUser->cover_photo]);
+
+        $response
+            ->assertJsonPath('user.photo_url', $photoUrl)
+            ->assertJsonPath('user.cover_photo_url', $coverPhotoUrl);
+
+        $this->get($photoUrl)
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'immutable, max-age=31536000, public')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+        $this->get($coverPhotoUrl)
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'immutable, max-age=31536000, public')
+            ->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
     public function test_mobile_can_update_a_message_through_the_post_compatibility_route(): void
     {
         $client = User::factory()->create();
