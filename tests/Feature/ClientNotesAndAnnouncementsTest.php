@@ -105,6 +105,8 @@ class ClientNotesAndAnnouncementsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('annonce.announcement_type', 'client_request')
             ->assertJsonPath('annonce.user_id', $client->id)
+            ->assertJsonPath('annonce.price', '0.00')
+            ->assertJsonPath('annonce.duration', null)
             ->json('annonce.id');
 
         $this->assertDatabaseHas('annonces', [
@@ -112,6 +114,8 @@ class ClientNotesAndAnnouncementsTest extends TestCase
             'user_id' => $client->id,
             'announcement_type' => 'client_request',
             'status' => 'en_attente',
+            'price' => 0,
+            'duration' => null,
         ]);
     }
 

@@ -11,7 +11,7 @@ class Annonce extends Model
 
     public const DEFAULT_MAX_PARTICIPANTS = 2;
 
-    public const MAX_PARTICIPANTS = 4;
+    public const MAX_PARTICIPANTS = 2;
 
     protected $fillable = [
         'titre', 'contenu', 'user_id', 'status', 'announcement_type', 'reserved_by',

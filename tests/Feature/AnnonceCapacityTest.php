@@ -37,15 +37,32 @@ class AnnonceCapacityTest extends TestCase
             'category' => 'Fitness',
             'price' => 35,
             'duration' => 60,
-            'max_participants' => 3,
+            'max_participants' => 2,
             'available_days' => ['monday'],
             'available_hours' => ['09:00-12:00'],
-        ])->assertOk()->assertJsonPath('annonce.max_participants', 3);
+        ])->assertOk()->assertJsonPath('annonce.max_participants', 2);
 
         $this->assertDatabaseHas('annonces', [
             'user_id' => $coach->id,
-            'max_participants' => 3,
+            'max_participants' => 2,
         ]);
+    }
+
+    public function test_coach_cannot_publish_for_more_than_two_clients(): void
+    {
+        $coach = $this->member('intervenant');
+        Sanctum::actingAs($coach);
+
+        $this->postJson('/api/annonces', [
+            'titre' => 'Groupe trop nombreux',
+            'contenu' => 'Une séance qui dépasse la capacité maximale autorisée.',
+            'category' => 'Fitness',
+            'price' => 35,
+            'duration' => 60,
+            'max_participants' => 3,
+            'available_days' => ['monday'],
+            'available_hours' => ['09:00-12:00'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('max_participants');
     }
 
     public function test_client_cannot_choose_guests_and_coach_capacity_is_enforced(): void

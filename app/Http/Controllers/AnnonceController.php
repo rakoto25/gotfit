@@ -113,6 +113,10 @@ class AnnonceController extends Controller
             : 'coach_service';
 
         if ($data['announcement_type'] === 'client_request') {
+            // Le client décrit son besoin. Le coach propose ensuite le tarif
+            // et la durée dans son offre, sans budget indicatif imposé ici.
+            $data['price'] = 0;
+            $data['duration'] = null;
             $data['max_participants'] = null;
         }
 
@@ -151,6 +155,12 @@ class AnnonceController extends Controller
         $data['status'] = $user->hasRole('admin') ? $annonce->status : 'en_attente';
         $data['announcement_type'] = $annonce->announcement_type
             ?: ($user->hasRole('client') ? 'client_request' : 'coach_service');
+
+        if ($data['announcement_type'] === 'client_request') {
+            $data['price'] = 0;
+            $data['duration'] = null;
+            $data['max_participants'] = null;
+        }
 
         if ($request->hasFile('image')) {
             if ($annonce->image && Storage::disk('public')->exists($annonce->image)) {

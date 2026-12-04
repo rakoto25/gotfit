@@ -9,7 +9,7 @@ class VisioSession extends Model
 {
     use HasFactory;
 
-    public const MAX_CLIENT_PARTICIPANTS = 4;
+    public const MAX_CLIENT_PARTICIPANTS = 2;
 
     protected $fillable = [
         'reservation_id',

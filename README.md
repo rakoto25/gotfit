@@ -94,7 +94,7 @@ verrouillage des discussions.
 
 Une réservation payée crée sa séance LiveKit, mais le client attend que le
 coach intervenant génère le lien privé depuis ses réservations. Une salle de
-groupe accepte au maximum quatre coachés et un coach, soit cinq personnes.
+groupe accepte au maximum deux coachés et un coach, soit trois personnes.
 
 Configurer notamment :
 
@@ -122,4 +122,4 @@ php artisan test
 
 Les tests couvrent notamment les droits du forum, son cycle CRUD, les réponses
 imbriquées, les réactions, mentions, signalements, la modération, la création
-du lien visio après paiement et la limite de cinq participants.
+du lien visio après paiement et la limite de trois participants.
