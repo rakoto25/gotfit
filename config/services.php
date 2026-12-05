@@ -62,4 +62,16 @@ return [
         'frontend_url' => env('FRONTEND_URL', 'https://gotfit.tech'),
     ],
 
+    'whatsapp' => [
+        'enabled' => env('WHATSAPP_ENABLED', false),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v27.0'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'business_account_id' => env('WHATSAPP_BUSINESS_ACCOUNT_ID'),
+        'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        'support_phone' => env('WHATSAPP_SUPPORT_PHONE'),
+        'support_message' => env('WHATSAPP_SUPPORT_MESSAGE', 'Bonjour GotFit, j’ai besoin d’aide.'),
+    ],
+
 ];

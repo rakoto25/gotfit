@@ -123,3 +123,21 @@ php artisan test
 Les tests couvrent notamment les droits du forum, son cycle CRUD, les réponses
 imbriquées, les réactions, mentions, signalements, la modération, la création
 du lien visio après paiement et la limite de trois participants.
+
+## WhatsApp Business Cloud API
+
+Les identifiants Meta se configurent dans la console d’administration, rubrique
+**Configuration & clés > WhatsApp Business**. Les secrets sont chiffrés dans
+`system_settings` avec `APP_KEY` et ne sont jamais renvoyés par l’API.
+
+Configurer dans Meta Developers le webhook :
+
+```text
+https://api.gotfit.tech/api/webhooks/whatsapp
+```
+
+Le jeton de vérification doit correspondre à `WHATSAPP_VERIFY_TOKEN`. Le POST
+du webhook contrôle `X-Hub-Signature-256`, chiffre les événements reçus et les
+déduplique. Après déploiement, exécuter `php artisan migrate --force`, renseigner
+les identifiants Meta dans l’admin, activer l’intégration, puis envoyer le modèle
+de test `hello_world` depuis le même écran.

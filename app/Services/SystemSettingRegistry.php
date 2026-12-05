@@ -52,6 +52,16 @@ class SystemSettingRegistry
             'VISIO_API_SECRET' => $this->definition('Visioconférence', 'Secret API LiveKit', 'password', true, 'services.visio.api_secret'),
             'VISIO_TOKEN_TTL' => $this->definition('Visioconférence', 'Durée du jeton (secondes)', 'number', false, 'services.visio.token_ttl'),
 
+            'WHATSAPP_ENABLED' => $this->definition('WhatsApp Business', 'Activer WhatsApp Business', 'boolean', false, 'services.whatsapp.enabled'),
+            'WHATSAPP_GRAPH_VERSION' => $this->definition('WhatsApp Business', 'Version de la Graph API', 'text', false, 'services.whatsapp.graph_version'),
+            'WHATSAPP_PHONE_NUMBER_ID' => $this->definition('WhatsApp Business', 'ID du numéro de téléphone Meta', 'text', false, 'services.whatsapp.phone_number_id'),
+            'WHATSAPP_BUSINESS_ACCOUNT_ID' => $this->definition('WhatsApp Business', 'ID du compte WhatsApp Business', 'text', false, 'services.whatsapp.business_account_id'),
+            'WHATSAPP_ACCESS_TOKEN' => $this->definition('WhatsApp Business', 'Jeton d’accès permanent', 'password', true, 'services.whatsapp.access_token'),
+            'WHATSAPP_VERIFY_TOKEN' => $this->definition('WhatsApp Business', 'Jeton de vérification du webhook', 'password', true, 'services.whatsapp.verify_token'),
+            'WHATSAPP_APP_SECRET' => $this->definition('WhatsApp Business', 'Secret de l’application Meta', 'password', true, 'services.whatsapp.app_secret'),
+            'WHATSAPP_SUPPORT_PHONE' => $this->definition('WhatsApp Business', 'Numéro public de support (format international)', 'text', false, 'services.whatsapp.support_phone'),
+            'WHATSAPP_SUPPORT_MESSAGE' => $this->definition('WhatsApp Business', 'Message de contact prérempli', 'text', false, 'services.whatsapp.support_message'),
+
             'FRONTEND_URL' => $this->definition('Application', 'URL du site public', 'url', false, 'app.frontend_url'),
         ];
     }
