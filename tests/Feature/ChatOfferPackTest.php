@@ -7,9 +7,11 @@ use App\Models\Offer;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Wallet;
+use App\Notifications\OfferPaidNotification;
 use App\Services\PackPaymentService;
 use App\Services\StripeMarketplaceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
 use Mockery\MockInterface;
@@ -48,6 +50,7 @@ class ChatOfferPackTest extends TestCase
 
     public function test_confirmed_payment_creates_one_pack_sessions_payment_and_cashback_idempotently(): void
     {
+        Notification::fake();
         [$client, $coach, $conversation] = $this->participants();
         $offer = $this->offer($conversation, $client, $coach);
         $service = app(PackPaymentService::class);
@@ -63,6 +66,8 @@ class ChatOfferPackTest extends TestCase
         $this->assertSame(11880, (int) $first->sessions()->sum('amount_due'));
         $this->assertDatabaseHas('wallets', ['user_id' => $client->id, 'balance' => 135]);
         $this->assertDatabaseHas('offers', ['id' => $offer->id, 'status' => 'paid']);
+        Notification::assertSentToTimes($client, OfferPaidNotification::class, 1);
+        Notification::assertSentToTimes($coach, OfferPaidNotification::class, 1);
     }
 
     public function test_client_receives_a_stripe_checkout_url_for_the_offer(): void
@@ -88,6 +93,39 @@ class ChatOfferPackTest extends TestCase
             'stripe_checkout_session_id' => 'cs_test_offer',
             'status' => 'sent',
         ]);
+    }
+
+    public function test_opening_an_offer_reconciles_a_paid_checkout_when_the_webhook_is_late(): void
+    {
+        Notification::fake();
+        [$client, $coach, $conversation] = $this->participants();
+        $offer = $this->offer($conversation, $client, $coach);
+        $offer->update([
+            'stripe_checkout_session_id' => 'cs_late_webhook',
+            'stripe_amount_due' => 13500,
+        ]);
+        config(['services.stripe.secret' => 'sk_test_fake']);
+        $this->mock(StripeMarketplaceService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('retrieveOfferCheckout')->once()->andReturn((object) [
+                'payment_status' => 'paid',
+                'payment_intent' => 'pi_late_webhook',
+                'amount_total' => 13500,
+                'currency' => 'eur',
+            ]);
+        });
+        Sanctum::actingAs($client);
+
+        $this->getJson("/api/offers/{$offer->id}")
+            ->assertOk()
+            ->assertJsonPath('offer.status', 'paid');
+
+        $this->assertDatabaseHas('payments', [
+            'offer_id' => $offer->id,
+            'payment_intent_id' => 'pi_late_webhook',
+            'status' => 'paid',
+        ]);
+        Notification::assertSentToTimes($client, OfferPaidNotification::class, 1);
+        Notification::assertSentToTimes($coach, OfferPaidNotification::class, 1);
     }
 
     public function test_client_can_apply_wallet_credit_to_an_offer_and_cashback_uses_stripe_amount(): void

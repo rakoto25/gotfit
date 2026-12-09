@@ -10,6 +10,7 @@ class PublicMediaController extends Controller
     private const ALLOWED_DIRECTORIES = [
         'profiles',
         'covers',
+        'annonces',
     ];
 
     public function __invoke(string $path): StreamedResponse

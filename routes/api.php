@@ -143,7 +143,7 @@ Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])
 Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'receive'])
     ->middleware('throttle:120,1');
 Route::get('/media/{path}', PublicMediaController::class)
-    ->where('path', '(?:profiles|covers)/.*')
+    ->where('path', '(?:profiles|covers|annonces)/.*')
     ->name('media.show');
 
 /*

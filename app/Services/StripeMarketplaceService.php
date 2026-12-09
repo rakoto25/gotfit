@@ -51,6 +51,13 @@ class StripeMarketplaceService
         ]);
     }
 
+    public function retrieveOfferCheckout(string $sessionId): object
+    {
+        Stripe::setApiKey((string) config('services.stripe.secret'));
+
+        return CheckoutSession::retrieve($sessionId);
+    }
+
     public function transferPackSession(PackSession $session): object
     {
         Stripe::setApiKey((string) config('services.stripe.secret'));

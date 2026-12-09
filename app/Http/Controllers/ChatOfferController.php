@@ -6,6 +6,7 @@ use App\Jobs\SendExpoPushNotification;
 use App\Models\Conversations;
 use App\Models\Message;
 use App\Models\Offer;
+use App\Services\PackPaymentService;
 use App\Services\StripeMarketplaceService;
 use App\Services\WalletService;
 use Illuminate\Http\Request;
@@ -69,9 +70,10 @@ class ChatOfferController extends Controller
         ], 201);
     }
 
-    public function show(Request $request, Offer $offer)
+    public function show(Request $request, Offer $offer, PackPaymentService $payments)
     {
         $this->authorizeConversation($request, $offer->conversation);
+        $offer = $this->synchronizeCheckoutPayment($offer, $payments);
 
         return response()->json([
             'status' => 200,
@@ -167,6 +169,45 @@ class ChatOfferController extends Controller
         }
 
         return $offer->fresh();
+    }
+
+    private function synchronizeCheckoutPayment(Offer $offer, PackPaymentService $payments): Offer
+    {
+        if (
+            $offer->status !== 'sent'
+            || ! $offer->stripe_checkout_session_id
+            || ! config('services.stripe.secret')
+        ) {
+            return $offer;
+        }
+
+        try {
+            $session = $this->stripe->retrieveOfferCheckout($offer->stripe_checkout_session_id);
+            if (($session->payment_status ?? null) !== 'paid') {
+                return $offer;
+            }
+
+            $paymentIntentId = is_string($session->payment_intent ?? null)
+                ? $session->payment_intent
+                : (string) ($session->payment_intent->id ?? '');
+
+            if (! $paymentIntentId) {
+                return $offer;
+            }
+
+            $payments->completeOfferPayment(
+                $offer,
+                $paymentIntentId,
+                (int) ($session->amount_total ?? $offer->stripe_amount_due ?? $offer->amount_total),
+                (string) ($session->currency ?? $offer->currency)
+            );
+
+            return $offer->fresh();
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return $offer;
+        }
     }
 
     private function authorizeConversation(Request $request, Conversations $conversation): void

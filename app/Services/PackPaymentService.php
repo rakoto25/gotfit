@@ -8,6 +8,7 @@ use App\Models\Pack;
 use App\Models\Payement;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
+use App\Notifications\OfferPaidNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -22,7 +23,10 @@ class PackPaymentService
         string $currency,
         ?string $chargeId = null
     ): Pack {
-        return DB::transaction(function () use (
+        $alreadyCompleted = Pack::where('stripe_payment_intent_id', $paymentIntentId)->exists()
+            || ($offer->status === 'paid' && $offer->pack()->exists());
+
+        $pack = DB::transaction(function () use (
             $offer, $paymentIntentId, $amountReceived, $currency, $chargeId
         ) {
             $offer = Offer::lockForUpdate()->findOrFail($offer->id);
@@ -122,6 +126,14 @@ class PackPaymentService
 
             return $pack->load('sessions');
         });
+
+        if (! $alreadyCompleted) {
+            $pack->loadMissing(['client', 'coach']);
+            $pack->client?->notify(new OfferPaidNotification($pack));
+            $pack->coach?->notify(new OfferPaidNotification($pack));
+        }
+
+        return $pack;
     }
 
     public function reconcileRefund(string $paymentIntentId, int $amountRefunded): ?Pack
