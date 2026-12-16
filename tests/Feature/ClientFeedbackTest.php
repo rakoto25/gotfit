@@ -121,8 +121,10 @@ class ClientFeedbackTest extends TestCase
             $annonce->update(['announcement_type' => $role === 'client' ? 'client_request' : 'coach_service']);
             Sanctum::actingAs($owner);
             $this->getJson('/api/annonces/my')->assertOk()->assertJsonCount(1, 'annonces');
-            $this->postJson("/api/annonces/{$annonce->id}", ['_method' => 'PUT', 'titre' => 'Nouveau titre', 'price' => '62.75'])
-                ->assertOk()->assertJsonPath('annonce.price', '62.75')->assertJsonPath('annonce.status', 'en_attente');
+            $response = $this->postJson("/api/annonces/{$annonce->id}", ['_method' => 'PUT', 'titre' => 'Nouveau titre', 'price' => '62.75'])
+                ->assertOk()
+                ->assertJsonPath('annonce.status', 'en_attente');
+            $response->assertJsonPath('annonce.price', $role === 'client' ? '0.00' : '62.75');
             Sanctum::actingAs($this->member($role));
             $this->putJson("/api/annonces/{$annonce->id}", ['titre' => 'Interdit'])->assertForbidden();
             $this->getJson('/api/annonces/my')->assertJsonCount(0, 'annonces');

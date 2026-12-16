@@ -31,6 +31,19 @@ class Annonce extends Model
         'boost_until' => 'datetime',
     ];
 
+    protected $appends = [
+        'image_url',
+    ];
+
+    public function getImageUrlAttribute(): ?string
+    {
+        if (! $this->image) {
+            return null;
+        }
+
+        return route('media.show', ['path' => $this->image]);
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);

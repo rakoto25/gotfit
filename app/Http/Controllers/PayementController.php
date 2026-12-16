@@ -34,6 +34,11 @@ class PayementController extends Controller
 
     public function index()
     {
+        // Older or temporarily interrupted webhook flows may leave a paid
+        // reservation without its accounting row. Repair those records before
+        // returning the admin ledger so confirmed payments never disappear.
+        $this->repairMissingPaymentRows();
+
         $payments = Payement::with(['client:id,name,email', 'intervenant:id,name,email', 'reservation'])->latest()->get();
 
         return response()->json([
@@ -44,6 +49,65 @@ class PayementController extends Controller
             'totalCommission' => $payments->sum('commission'),
             'totalGotfit' => $payments->sum('commission') + $payments->sum('service_fee'),
             'totalIntervenant' => $payments->sum('intervenant_amount'),
+        ]);
+    }
+
+    public function reconcileAdminPayments()
+    {
+        $repairedLocally = $this->repairMissingPaymentRows();
+        $checkedOnStripe = 0;
+        $reconciledFromStripe = 0;
+        $stripeErrors = 0;
+        $stripeSecret = config('services.stripe.secret');
+
+        if (is_string($stripeSecret) && trim($stripeSecret) !== '') {
+            Stripe::setApiKey($stripeSecret);
+
+            Reservation::query()
+                ->whereNotNull('payment_intent_id')
+                ->where(function ($query) {
+                    $query->where('is_paid', false)
+                        ->orWhere('payment_status', '!=', 'paid');
+                })
+                ->latest('id')
+                ->limit(25)
+                ->get()
+                ->each(function (Reservation $reservation) use (&$checkedOnStripe, &$reconciledFromStripe, &$stripeErrors) {
+                    $checkedOnStripe++;
+
+                    try {
+                        $intent = PaymentIntent::retrieve($reservation->payment_intent_id);
+
+                        if ($intent->status !== 'succeeded') {
+                            return;
+                        }
+
+                        if ($mismatch = $this->paymentIntentMismatch($reservation, $intent)) {
+                            Log::critical('Réconciliation admin Stripe incohérente refusée', $mismatch);
+                            $stripeErrors++;
+
+                            return;
+                        }
+
+                        $this->completeSuccessfulPayment($reservation, $intent);
+                        $reconciledFromStripe++;
+                    } catch (\Throwable $e) {
+                        $stripeErrors++;
+                        Log::warning('Réconciliation admin d’un paiement Stripe impossible', [
+                            'reservation_id' => $reservation->id,
+                            'payment_intent_id' => $reservation->payment_intent_id,
+                            'error' => $e->getMessage(),
+                        ]);
+                    }
+                });
+        }
+
+        return response()->json([
+            'status' => 200,
+            'repaired_local' => $repairedLocally,
+            'checked_stripe' => $checkedOnStripe,
+            'reconciled_stripe' => $reconciledFromStripe,
+            'stripe_errors' => $stripeErrors,
         ]);
     }
 
@@ -1066,6 +1130,65 @@ class PayementController extends Controller
             'payement',
             'visioSession',
         ]);
+    }
+
+    private function repairMissingPaymentRows(): int
+    {
+        $repaired = 0;
+
+        Reservation::query()
+            ->whereNotNull('payment_intent_id')
+            ->where(function ($query) {
+                $query->where('is_paid', true)
+                    ->orWhere('payment_status', 'paid');
+            })
+            ->whereDoesntHave('payement')
+            ->oldest('id')
+            ->chunkById(100, function ($reservations) use (&$repaired) {
+                foreach ($reservations as $reservation) {
+                    DB::transaction(function () use ($reservation, &$repaired) {
+                        $reservation = Reservation::lockForUpdate()->find($reservation->id);
+
+                        if (! $reservation || ! $reservation->payment_intent_id || $reservation->payement()->exists()) {
+                            return;
+                        }
+
+                        $payment = Payement::firstOrNew([
+                            'payment_intent_id' => $reservation->payment_intent_id,
+                        ]);
+
+                        if ($payment->exists && $payment->reservation_id && (int) $payment->reservation_id !== (int) $reservation->id) {
+                            Log::critical('Payment Intent déjà associé à une autre réservation', [
+                                'payment_intent_id' => $reservation->payment_intent_id,
+                                'reservation_id' => $reservation->id,
+                                'existing_reservation_id' => $payment->reservation_id,
+                            ]);
+
+                            return;
+                        }
+
+                        $payment->fill([
+                            'reservation_id' => $reservation->id,
+                            'stripe_charge_id' => $reservation->stripe_charge_id,
+                            'amount' => $reservation->total_client_amount,
+                            'service_fee' => $reservation->service_fee_amount,
+                            'commission_rate' => $reservation->commission_rate,
+                            'commission' => $reservation->commission_amount,
+                            'intervenant_amount' => $reservation->intervenant_amount,
+                            'net_amount' => $reservation->intervenant_amount,
+                            'intervenant_id' => $reservation->intervenant_id,
+                            'client_id' => $reservation->client_id,
+                            'currency' => $reservation->currency ?: 'eur',
+                            'status' => 'paid',
+                            'payout_status' => $reservation->payout_status ?: 'pending',
+                        ]);
+                        $payment->save();
+                        $repaired++;
+                    });
+                }
+            });
+
+        return $repaired;
     }
 
     private function markPaymentAsFailed(Reservation $reservation): void

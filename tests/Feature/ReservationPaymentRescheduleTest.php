@@ -186,6 +186,44 @@ class ReservationPaymentRescheduleTest extends TestCase
         ]);
     }
 
+    public function test_admin_ledger_repairs_a_paid_reservation_missing_its_payment_row(): void
+    {
+        [$client, $coach, $annonce] = $this->marketplaceUsers();
+        $adminRole = Role::create([
+            'name' => 'Administrateur',
+            'slug' => 'admin',
+            'is_active' => true,
+        ]);
+        $admin = User::factory()->create();
+        $admin->roles()->attach($adminRole);
+        $reservation = $this->reservation($client, $coach, $annonce, [
+            'is_paid' => true,
+            'payment_status' => 'paid',
+            'prestation_status' => 'paid',
+            'payment_intent_id' => 'pi_missing_ledger_row',
+            'stripe_charge_id' => 'ch_missing_ledger_row',
+            'paid_at' => now(),
+        ]);
+
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/admin/payments')
+            ->assertOk()
+            ->assertJsonPath('payments.0.reservation_id', $reservation->id)
+            ->assertJsonPath('payments.0.payment_intent_id', 'pi_missing_ledger_row')
+            ->assertJsonPath('payments.0.status', 'paid');
+
+        $this->assertDatabaseHas('payments', [
+            'reservation_id' => $reservation->id,
+            'payment_intent_id' => 'pi_missing_ledger_row',
+            'amount' => 52.5,
+            'status' => 'paid',
+        ]);
+
+        $this->getJson('/api/admin/payments')->assertOk();
+        $this->assertDatabaseCount('payments', 1);
+    }
+
     private function marketplaceUsers(): array
     {
         $clientRole = Role::create([

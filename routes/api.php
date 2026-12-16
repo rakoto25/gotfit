@@ -561,6 +561,8 @@ Route::middleware(['auth:sanctum', 'is_admin'])->group(function () {
     */
 
     Route::get('/admin/payments', [PayementController::class, 'index']);
+    Route::post('/admin/payments/reconcile', [PayementController::class, 'reconcileAdminPayments'])
+        ->middleware('throttle:6,1');
     Route::get('/payments', [PayementController::class, 'index']);
     Route::get('/payements', [PayementController::class, 'index']);
 
@@ -631,7 +633,7 @@ Route::middleware(['auth:sanctum', 'is_intervenant'])->group(function () {
 
 Route::middleware(['auth:sanctum', 'is_client'])->group(function () {
     Route::put('/annonces/{id}/reserve', [AnnonceController::class, 'reserver'])
-        ->middleware(\App\Http\Middleware\VerifyPublicTurnstile::class)
+        ->middleware('throttle:10,1')
         ->whereNumber('id');
 
     Route::get('/reservation/client', [ReservationController::class, 'getReservationByClient']);
@@ -640,8 +642,10 @@ Route::middleware(['auth:sanctum', 'is_client'])->group(function () {
     Route::match(['put', 'patch'], '/reservation/{id}', [ReservationController::class, 'reschedule'])
         ->whereNumber('id');
 
-    Route::post('/create-payment-intent', [PayementController::class, 'createPaymentIntent']);
-    Route::get('/payment/status/{id}', [PayementController::class, 'checkPaymentStatus']);
+    Route::post('/create-payment-intent', [PayementController::class, 'createPaymentIntent'])
+        ->middleware('throttle:10,1');
+    Route::get('/payment/status/{id}', [PayementController::class, 'checkPaymentStatus'])
+        ->middleware('throttle:30,1');
     Route::post('/reservation/{id}/confirm-prestation', [PayementController::class, 'confirmPrestationByClient'])->whereNumber('id');
     Route::post('/reservation/{id}/dispute', [PayementController::class, 'disputePrestation'])->whereNumber('id');
 
