@@ -32,6 +32,7 @@ return [
         'connect_country' => env('STRIPE_CONNECT_COUNTRY', 'FR'),
         'validation_delay_hours' => env('STRIPE_VALIDATION_DELAY_HOURS', 72),
         'pack_validation_delay_hours' => env('STRIPE_PACK_VALIDATION_DELAY_HOURS', 48),
+        'pack_refund_retention_rate' => env('STRIPE_PACK_REFUND_RETENTION_RATE', 0.5),
         'frontend_url' => env('FRONTEND_URL', 'https://gotfit.tech'),
     ],
 

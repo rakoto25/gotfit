@@ -49,4 +49,14 @@ class Pack extends Model
     {
         return $this->hasMany(PackPayout::class);
     }
+
+    public function refundRequests()
+    {
+        return $this->hasMany(PackRefundRequest::class)->latest();
+    }
+
+    public function refundRequest()
+    {
+        return $this->hasOne(PackRefundRequest::class)->latestOfMany();
+    }
 }

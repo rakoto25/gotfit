@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Jobs\SendExpoPushNotification;
 use App\Models\BusinessSetting;
 use App\Models\Pack;
+use App\Models\PackRefundRequest;
 use App\Models\PackSession;
 use App\Models\PackSessionCancellation;
 use App\Notifications\PackSessionScheduledNotification;
 use App\Services\PackPayoutService;
+use App\Services\PackRefundService;
 use App\Services\PackSessionVisioService;
 use Illuminate\Http\Request;
 
@@ -17,7 +19,7 @@ class PackController extends Controller
     public function index(Request $request, PackSessionVisioService $visio)
     {
         $user = $request->user();
-        $packs = Pack::with(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession'])
+        $packs = Pack::with(['offer', 'client:id,name', 'coach:id,name', 'refundRequest', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession'])
             ->where(function ($query) use ($user) {
                 $query->where('client_id', $user->id)->orWhere('coach_id', $user->id);
             })
@@ -26,6 +28,9 @@ class PackController extends Controller
 
         $repaired = false;
         foreach ($packs as $pack) {
+            if ($pack->status !== 'active') {
+                continue;
+            }
             foreach ($pack->sessions as $session) {
                 if ($session->scheduled_at && ! $session->visio_session_id && $session->status === 'pending') {
                     try {
@@ -51,7 +56,45 @@ class PackController extends Controller
 
         return response()->json([
             'status' => 200,
-            'pack' => $pack->load(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession']),
+            'pack' => $pack->load(['offer', 'client:id,name,email', 'coach:id,name,email', 'refundRequest.requester:id,name,email', 'refundRequest.resolver:id,name,email', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession']),
+        ]);
+    }
+
+    public function requestRefund(Request $request, Pack $pack, PackRefundService $refunds)
+    {
+        $data = $request->validate(['reason' => 'required|string|min:10|max:2000']);
+        $refundRequest = $refunds->request($pack, $request->user(), $data['reason']);
+
+        return response()->json([
+            'status' => 201,
+            'message' => 'Votre demande a été transmise à l’administrateur. Aucun reversement coach ne sera effectué pendant son étude.',
+            'refund_request' => $refundRequest,
+        ], 201);
+    }
+
+    public function resolveRefund(
+        Request $request,
+        PackRefundRequest $refundRequest,
+        PackRefundService $refunds
+    ) {
+        $data = $request->validate([
+            'decision' => 'required|in:approve,reject',
+            'admin_note' => 'nullable|string|max:2000',
+        ]);
+        $resolved = $refunds->resolve(
+            $refundRequest,
+            $request->user(),
+            $data['decision'],
+            $data['admin_note'] ?? null
+        );
+
+        return response()->json([
+            'status' => 200,
+            'message' => $data['decision'] === 'approve'
+                ? 'Remboursement exécuté sur le moyen de paiement d’origine.'
+                : 'Demande de remboursement refusée.',
+            'refund_request' => $resolved,
+            'pack' => $resolved->pack,
         ]);
     }
 
@@ -60,6 +103,9 @@ class PackController extends Controller
         $data = $request->validate(['scheduled_at' => 'required|date|after:now']);
         $session->loadMissing('pack');
         abort_unless((int) $session->pack->coach_id === (int) $request->user()->id, 403);
+        if ($session->pack->status !== 'active') {
+            return response()->json(['status' => 409, 'message' => 'Ce pack est bloqué pendant l’étude du remboursement.'], 409);
+        }
         if ($session->status !== 'pending') {
             return response()->json(['status' => 409, 'message' => 'Cette séance ne peut plus être planifiée.'], 409);
         }
@@ -92,6 +138,9 @@ class PackController extends Controller
     {
         $session->loadMissing('pack');
         abort_unless((int) $session->pack->coach_id === (int) $request->user()->id, 403);
+        if ($session->pack->status !== 'active') {
+            return response()->json(['status' => 409, 'message' => 'Ce pack est bloqué pendant l’étude du remboursement.'], 409);
+        }
 
         if ($session->status !== 'pending') {
             return response()->json(['status' => 409, 'message' => 'Cette séance a déjà été déclarée.'], 409);
@@ -216,6 +265,9 @@ class PackController extends Controller
         $data = $request->validate(['reason' => 'nullable|string|max:2000']);
         $session->loadMissing('pack');
         abort_unless((int) $session->pack->coach_id === (int) $request->user()->id, 403);
+        if ($session->pack->status !== 'active') {
+            return response()->json(['status' => 409, 'message' => 'Ce pack est bloqué pendant l’étude du remboursement.'], 409);
+        }
 
         $grace = (int) BusinessSetting::value('pack_no_show_grace_minutes', 15);
         if ($session->status !== 'pending' || ! $session->scheduled_at

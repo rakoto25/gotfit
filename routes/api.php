@@ -288,6 +288,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('/packs', [PackController::class, 'index']);
     Route::get('/packs/{pack}', [PackController::class, 'show'])->whereNumber('pack');
+    Route::post('/packs/{pack}/refund-request', [PackController::class, 'requestRefund'])->whereNumber('pack');
     Route::post('/pack-sessions/{session}/schedule', [PackController::class, 'scheduleSession'])->whereNumber('session');
     Route::post('/pack-sessions/{session}/complete', [PackController::class, 'completeSession'])->whereNumber('session');
     Route::post('/pack-sessions/{session}/validate', [PackController::class, 'validateSession'])->whereNumber('session');
@@ -463,6 +464,8 @@ Route::middleware(['auth:sanctum', 'is_admin'])->group(function () {
         ->whereNumber('legalDocument');
     Route::post('/admin/pack-sessions/{session}/resolve', [PackController::class, 'resolveSession'])
         ->whereNumber('session');
+    Route::post('/admin/pack-refund-requests/{refundRequest}/resolve', [PackController::class, 'resolveRefund'])
+        ->whereNumber('refundRequest');
     /*
     |--------------------------------------------------------------------------
     | DASHBOARD ADMIN

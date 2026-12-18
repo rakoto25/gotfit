@@ -310,6 +310,84 @@ class ChatOfferPackTest extends TestCase
         ]);
     }
 
+    public function test_client_requests_and_admin_approves_pack_refund_with_half_percent_retained(): void
+    {
+        [$client, $coach, $conversation] = $this->participants();
+        $pack = app(PackPaymentService::class)->completeOfferPayment(
+            $this->offer($conversation, $client, $coach), 'pi_admin_pack_refund', 13500, 'eur'
+        );
+        Sanctum::actingAs($client);
+
+        $this->postJson("/api/packs/{$pack->id}/refund-request", [
+            'reason' => 'Le coach ne répond pas et aucune séance n’a été planifiée.',
+        ])
+            ->assertCreated()
+            ->assertJsonPath('refund_request.status', 'pending')
+            ->assertJsonPath('refund_request.retention_rate', '0.50');
+
+        $this->assertDatabaseHas('packs', ['id' => $pack->id, 'status' => 'refund_requested']);
+        $this->assertDatabaseHas('pack_sessions', [
+            'pack_id' => $pack->id, 'status' => 'pending', 'payout_status' => 'blocked',
+        ]);
+
+        $firstSession = $pack->sessions()->firstOrFail();
+        Sanctum::actingAs($coach);
+        $this->postJson("/api/pack-sessions/{$firstSession->id}/schedule", [
+            'scheduled_at' => now()->addDay()->toISOString(),
+        ])->assertStatus(409);
+
+        $requestId = $pack->refundRequests()->firstOrFail()->id;
+        $this->mock(StripeMarketplaceService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('refundPack')->once()->withArgs(function ($request, $amount, $retained) {
+                return $request->pack->stripe_payment_intent_id === 'pi_admin_pack_refund'
+                    && $amount === 13432
+                    && $retained === 68;
+            })->andReturn((object) ['id' => 're_pack_policy']);
+        });
+        $adminRole = Role::create(['name' => 'Admin', 'slug' => 'admin', 'is_active' => true]);
+        $admin = User::factory()->create();
+        $admin->roles()->attach($adminRole);
+        Sanctum::actingAs($admin);
+
+        $this->postJson("/api/admin/pack-refund-requests/{$requestId}/resolve", [
+            'decision' => 'approve',
+            'admin_note' => 'Coach injoignable, remboursement accepté.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('refund_request.status', 'approved')
+            ->assertJsonPath('refund_request.refund_amount', 13432)
+            ->assertJsonPath('refund_request.retained_amount', 68);
+
+        $this->assertDatabaseHas('pack_refund_requests', [
+            'id' => $requestId,
+            'status' => 'approved',
+            'stripe_refund_id' => 're_pack_policy',
+            'refund_amount' => 13432,
+            'retained_amount' => 68,
+        ]);
+        $this->assertDatabaseHas('packs', [
+            'id' => $pack->id, 'status' => 'refunded', 'refunded_amount' => 13432,
+        ]);
+        $this->assertSame(5, $pack->sessions()->where('status', 'cancelled')->count());
+        $this->assertDatabaseHas('wallets', ['user_id' => $client->id, 'balance' => 0]);
+    }
+
+    public function test_pack_refund_request_is_rejected_after_a_session_was_consumed(): void
+    {
+        [$client, $coach, $conversation] = $this->participants();
+        $pack = app(PackPaymentService::class)->completeOfferPayment(
+            $this->offer($conversation, $client, $coach), 'pi_consumed_pack', 13500, 'eur'
+        );
+        $pack->sessions()->firstOrFail()->update(['status' => 'validated']);
+        Sanctum::actingAs($client);
+
+        $this->postJson("/api/packs/{$pack->id}/refund-request", [
+            'reason' => 'Je souhaite obtenir le remboursement complet de ce pack.',
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseMissing('pack_refund_requests', ['pack_id' => $pack->id]);
+    }
+
     public function test_early_cancellation_releases_session_but_late_client_cancellation_pays_coach(): void
     {
         [$client, $coach, $conversation] = $this->participants();

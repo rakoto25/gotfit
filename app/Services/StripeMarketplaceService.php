@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use App\Models\Offer;
+use App\Models\PackRefundRequest;
 use App\Models\PackSession;
 use Stripe\Checkout\Session as CheckoutSession;
+use Stripe\Refund;
 use Stripe\Stripe;
 use Stripe\Transfer;
 
@@ -83,6 +85,26 @@ class StripeMarketplaceService
 
         return Transfer::create($data, [
             'idempotency_key' => 'pack_session_'.$session->id.'_transfer_v1',
+        ]);
+    }
+
+    public function refundPack(PackRefundRequest $request, int $amount, int $retained): object
+    {
+        Stripe::setApiKey((string) config('services.stripe.secret'));
+        $request->loadMissing('pack');
+
+        return Refund::create([
+            'payment_intent' => $request->pack->stripe_payment_intent_id,
+            'amount' => $amount,
+            'reason' => 'requested_by_customer',
+            'metadata' => [
+                'pack_id' => $request->pack_id,
+                'refund_request_id' => $request->id,
+                'retention_rate' => $request->retention_rate,
+                'retained_amount' => $retained,
+            ],
+        ], [
+            'idempotency_key' => 'pack_refund_request_'.$request->id,
         ]);
     }
 

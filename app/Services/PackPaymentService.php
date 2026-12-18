@@ -139,7 +139,7 @@ class PackPaymentService
     public function reconcileRefund(string $paymentIntentId, int $amountRefunded): ?Pack
     {
         return DB::transaction(function () use ($paymentIntentId, $amountRefunded) {
-            $pack = Pack::where('stripe_payment_intent_id', $paymentIntentId)
+            $pack = Pack::with('refundRequest')->where('stripe_payment_intent_id', $paymentIntentId)
                 ->lockForUpdate()
                 ->first();
             if (! $pack) {
@@ -147,8 +147,9 @@ class PackPaymentService
             }
 
             $refunded = max(0, min($amountRefunded, $pack->stripe_amount_paid ?: $pack->amount_total));
+            $policyRefund = $pack->refundRequest?->status === 'approved';
             $pack->refunded_amount = $refunded;
-            $pack->status = $refunded >= ($pack->stripe_amount_paid ?: $pack->amount_total)
+            $pack->status = $policyRefund || $refunded >= ($pack->stripe_amount_paid ?: $pack->amount_total)
                 ? 'refunded'
                 : 'partially_refunded';
             $pack->save();
@@ -165,35 +166,68 @@ class PackPaymentService
                 ]);
             }
 
-            $credited = WalletTransaction::where('pack_id', $pack->id)
-                ->where('type', 'cashback_credit')->sum('amount');
-            $alreadyReversed = WalletTransaction::where('pack_id', $pack->id)
-                ->where('type', 'cashback_reversal')->sum('amount');
             $eligibleAfterRefund = (int) round((max(0, $pack->stripe_amount_paid - $refunded)) * 0.01);
-            $toReverse = max(0, $credited - $alreadyReversed - $eligibleAfterRefund);
-
-            if ($toReverse > 0) {
-                $wallet = Wallet::where('user_id', $pack->client_id)->lockForUpdate()->firstOrFail();
-                $actual = min($toReverse, $wallet->balance);
-                if ($actual > 0) {
-                    $wallet->decrement('balance', $actual);
-                    $wallet->refresh();
-                    WalletTransaction::firstOrCreate([
-                        'idempotency_key' => 'cashback_refund:'.$paymentIntentId.':'.$refunded,
-                    ], [
-                        'wallet_id' => $wallet->id,
-                        'pack_id' => $pack->id,
-                        'payment_intent_id' => $paymentIntentId,
-                        'type' => 'cashback_reversal',
-                        'amount' => $actual,
-                        'balance_after' => $wallet->balance,
-                        'metadata' => ['amount_refunded' => $refunded],
-                    ]);
-                }
-            }
+            $this->reverseCashback($pack, $eligibleAfterRefund, $refunded);
 
             return $pack;
         });
+    }
+
+    public function finalizePolicyRefund(Pack $pack, int $stripeRefunded): Pack
+    {
+        return DB::transaction(function () use ($pack, $stripeRefunded) {
+            $pack = Pack::lockForUpdate()->findOrFail($pack->id);
+            $pack->update([
+                'refunded_amount' => max(0, min($stripeRefunded, $pack->stripe_amount_paid)),
+                'status' => 'refunded',
+            ]);
+            $pack->sessions()->whereIn('status', ['pending', 'cancelled'])->update([
+                'status' => 'cancelled',
+                'payout_status' => 'refunded',
+            ]);
+            Payement::where('payment_intent_id', $pack->stripe_payment_intent_id)->update([
+                'status' => 'refunded',
+                'payout_status' => 'refunded',
+            ]);
+
+            $this->wallets->refundPackDebit($pack);
+            $this->reverseCashback($pack, 0, $stripeRefunded);
+
+            return $pack->fresh(['sessions', 'refundRequest']);
+        });
+    }
+
+    private function reverseCashback(Pack $pack, int $eligibleAfterRefund, int $amountRefunded): void
+    {
+        $credited = WalletTransaction::where('pack_id', $pack->id)
+            ->where('type', 'cashback_credit')->sum('amount');
+        $alreadyReversed = WalletTransaction::where('pack_id', $pack->id)
+            ->where('type', 'cashback_reversal')->sum('amount');
+        $toReverse = max(0, $credited - $alreadyReversed - $eligibleAfterRefund);
+
+        if ($toReverse <= 0) {
+            return;
+        }
+
+        $wallet = Wallet::where('user_id', $pack->client_id)->lockForUpdate()->firstOrFail();
+        $actual = min($toReverse, $wallet->balance);
+        if ($actual <= 0) {
+            return;
+        }
+
+        $wallet->decrement('balance', $actual);
+        $wallet->refresh();
+        WalletTransaction::firstOrCreate([
+            'idempotency_key' => 'cashback_refund:'.$pack->stripe_payment_intent_id.':'.$amountRefunded,
+        ], [
+            'wallet_id' => $wallet->id,
+            'pack_id' => $pack->id,
+            'payment_intent_id' => $pack->stripe_payment_intent_id,
+            'type' => 'cashback_reversal',
+            'amount' => $actual,
+            'balance_after' => $wallet->balance,
+            'metadata' => ['amount_refunded' => $amountRefunded],
+        ]);
     }
 
     private function creditCashback(Pack $pack): void
