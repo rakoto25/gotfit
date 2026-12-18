@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 
 class PackController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, PackSessionVisioService $visio)
     {
         $user = $request->user();
         $packs = Pack::with(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession'])
@@ -23,6 +23,24 @@ class PackController extends Controller
             })
             ->latest()
             ->get();
+
+        $repaired = false;
+        foreach ($packs as $pack) {
+            foreach ($pack->sessions as $session) {
+                if ($session->scheduled_at && ! $session->visio_session_id && $session->status === 'pending') {
+                    try {
+                        $visio->sync($session);
+                        $repaired = true;
+                    } catch (\Throwable $exception) {
+                        report($exception);
+                    }
+                }
+            }
+        }
+
+        if ($repaired) {
+            $packs->load(['sessions.payout', 'sessions.cancellations', 'sessions.visioSession']);
+        }
 
         return response()->json(['status' => 200, 'packs' => $packs]);
     }

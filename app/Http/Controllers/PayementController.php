@@ -13,12 +13,13 @@ use App\Models\VisioParticipant;
 use App\Notifications\ReservationStatusNotification;
 use App\Services\PackPaymentService;
 use App\Services\ReservationVisioService;
+use App\Services\StripeConnectService;
 use App\Services\WalletService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Stripe\Account;
-use Stripe\AccountLink;
+use Stripe\Exception\ApiErrorException;
 use Stripe\PaymentIntent;
 use Stripe\Refund;
 use Stripe\Stripe;
@@ -29,7 +30,8 @@ class PayementController extends Controller
 {
     public function __construct(
         private readonly PackPaymentService $packPayments,
-        private readonly WalletService $wallets
+        private readonly WalletService $wallets,
+        private readonly StripeConnectService $stripeConnect
     ) {}
 
     public function index()
@@ -500,80 +502,61 @@ class PayementController extends Controller
 
     public function createConnectOnboarding(Request $request)
     {
-        Stripe::setApiKey(config('services.stripe.secret'));
-
         $user = $request->user();
 
         if (! $user->isIntervenant()) {
             return response()->json(['status' => 403, 'message' => 'Réservé aux intervenants'], 403);
         }
 
-        if (! $user->stripe_account_id) {
-            $account = Account::create([
-                'type' => 'express',
-                'email' => $user->email,
-                'country' => config('services.stripe.connect_country', 'FR'),
-                'capabilities' => [
-                    'card_payments' => ['requested' => true],
-                    'transfers' => ['requested' => true],
-                ],
-                'metadata' => [
-                    'user_id' => $user->id,
-                    'platform' => 'gotfit',
-                ],
-            ]);
-
-            $user->update([
-                'stripe_account_id' => $account->id,
-                'stripe_onboarding_completed' => false,
-            ]);
+        try {
+            $onboarding = $this->stripeConnect->createOnboardingLink($user);
+        } catch (\Throwable $exception) {
+            return $this->stripeConnectError($exception, 'activation');
         }
-
-        $frontendUrl = rtrim(env('FRONTEND_URL', 'https://gotfit.tech'), '/');
-
-        $accountLink = AccountLink::create([
-            'account' => $user->stripe_account_id,
-            'refresh_url' => $frontendUrl.'/profile?stripe=refresh',
-            'return_url' => $frontendUrl.'/profile?stripe=success',
-            'type' => 'account_onboarding',
-        ]);
 
         return response()->json([
             'status' => 200,
-            'url' => $accountLink->url,
-            'stripe_account_id' => $user->stripe_account_id,
+            ...$onboarding,
         ]);
     }
 
     public function connectStatus(Request $request)
     {
-        Stripe::setApiKey(config('services.stripe.secret'));
-
         $user = $request->user();
 
-        if (! $user->stripe_account_id) {
-            return response()->json([
-                'status' => 200,
-                'connected' => false,
-                'onboarding_completed' => false,
-            ]);
+        try {
+            $status = $this->stripeConnect->status($user);
+        } catch (\Throwable $exception) {
+            return $this->stripeConnectError($exception, 'vérification');
         }
-
-        $account = Account::retrieve($user->stripe_account_id);
-        $completed = (bool) ($account->charges_enabled && $account->payouts_enabled);
-
-        $user->update([
-            'stripe_onboarding_completed' => $completed,
-        ]);
 
         return response()->json([
             'status' => 200,
-            'connected' => true,
-            'onboarding_completed' => $completed,
-            'charges_enabled' => $account->charges_enabled,
-            'payouts_enabled' => $account->payouts_enabled,
-            'stripe_account_id' => $user->stripe_account_id,
+            ...$status,
         ]);
+    }
+
+    private function stripeConnectError(\Throwable $exception, string $action): JsonResponse
+    {
+        Log::error('Erreur Stripe Connect pendant '.$action, [
+            'user_id' => auth()->id(),
+            'exception' => $exception::class,
+            'stripe_code' => $exception instanceof ApiErrorException ? $exception->getStripeCode() : null,
+            'error' => $exception->getMessage(),
+        ]);
+
+        $message = match (true) {
+            ! config('services.stripe.secret') => 'Stripe n’est pas configuré sur le serveur.',
+            $exception instanceof \Stripe\Exception\AuthenticationException => 'La configuration Stripe du serveur est invalide.',
+            $exception instanceof \Stripe\Exception\PermissionException => 'Stripe Connect doit être activé sur le compte plateforme GotFit.',
+            str_contains(strtolower($exception->getMessage()), 'signed up for connect') => 'Stripe Connect doit être activé sur le compte plateforme GotFit.',
+            default => 'Stripe Connect est momentanément indisponible. Réessayez dans quelques instants.',
+        };
+
+        return response()->json([
+            'status' => 503,
+            'message' => $message,
+        ], 503);
     }
 
     public function connectReturn()

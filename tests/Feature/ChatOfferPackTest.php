@@ -273,6 +273,26 @@ class ChatOfferPackTest extends TestCase
         Queue::assertPushed(\App\Jobs\SendExpoPushNotification::class);
     }
 
+    public function test_opening_packs_repairs_a_legacy_scheduled_session_without_visio(): void
+    {
+        [$client, $coach, $conversation] = $this->participants();
+        $pack = app(PackPaymentService::class)->completeOfferPayment(
+            $this->offer($conversation, $client, $coach), 'pi_legacy_scheduled', 13500, 'eur'
+        );
+        $session = $pack->sessions()->firstOrFail();
+        $session->update(['scheduled_at' => now()->addHour()]);
+        Sanctum::actingAs($client);
+
+        $response = $this->getJson('/api/packs')->assertOk();
+
+        $visioSessionId = $response->json('packs.0.sessions.0.visio_session.id');
+        $this->assertNotNull($visioSessionId);
+        $this->assertDatabaseHas('pack_sessions', [
+            'id' => $session->id,
+            'visio_session_id' => $visioSessionId,
+        ]);
+    }
+
     public function test_refund_removes_cashback_and_keeps_history(): void
     {
         [$client, $coach, $conversation] = $this->participants();
