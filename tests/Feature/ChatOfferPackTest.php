@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Notifications\OfferPaidNotification;
+use App\Notifications\PackSessionScheduledNotification;
 use App\Services\PackPaymentService;
 use App\Services\StripeMarketplaceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -238,6 +239,38 @@ class ChatOfferPackTest extends TestCase
             'completed_sessions' => 1,
             'amount_transferred' => $session->amount_due,
         ]);
+    }
+
+    public function test_scheduling_a_pack_session_creates_the_private_visio_and_notifies_the_client(): void
+    {
+        Notification::fake();
+        Queue::fake();
+        [$client, $coach, $conversation] = $this->participants();
+        $pack = app(PackPaymentService::class)->completeOfferPayment(
+            $this->offer($conversation, $client, $coach), 'pi_scheduled_session', 13500, 'eur'
+        );
+        $session = $pack->sessions()->firstOrFail();
+        Sanctum::actingAs($coach);
+
+        $response = $this->postJson("/api/pack-sessions/{$session->id}/schedule", [
+            'scheduled_at' => now()->addMinutes(10)->toIso8601String(),
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('session.visio_session.pack_session_id', $session->id)
+            ->assertJsonPath('session.visio_session.status', 'confirmed');
+
+        $this->assertDatabaseHas('pack_sessions', [
+            'id' => $session->id,
+            'visio_session_id' => $response->json('session.visio_session.id'),
+        ]);
+        $this->assertDatabaseHas('visio_participants', [
+            'visio_session_id' => $response->json('session.visio_session.id'),
+            'user_id' => $client->id,
+            'payment_status' => 'paid',
+        ]);
+        Notification::assertSentTo($client, PackSessionScheduledNotification::class);
+        Queue::assertPushed(\App\Jobs\SendExpoPushNotification::class);
     }
 
     public function test_refund_removes_cashback_and_keeps_history(): void

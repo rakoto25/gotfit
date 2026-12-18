@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendExpoPushNotification;
 use App\Models\BusinessSetting;
 use App\Models\Pack;
 use App\Models\PackSession;
 use App\Models\PackSessionCancellation;
+use App\Notifications\PackSessionScheduledNotification;
 use App\Services\PackPayoutService;
+use App\Services\PackSessionVisioService;
 use Illuminate\Http\Request;
 
 class PackController extends Controller
@@ -14,7 +17,7 @@ class PackController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $packs = Pack::with(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations'])
+        $packs = Pack::with(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession'])
             ->where(function ($query) use ($user) {
                 $query->where('client_id', $user->id)->orWhere('coach_id', $user->id);
             })
@@ -30,11 +33,11 @@ class PackController extends Controller
 
         return response()->json([
             'status' => 200,
-            'pack' => $pack->load(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations']),
+            'pack' => $pack->load(['offer', 'client:id,name', 'coach:id,name', 'sessions.payout', 'sessions.cancellations', 'sessions.visioSession']),
         ]);
     }
 
-    public function scheduleSession(Request $request, PackSession $session)
+    public function scheduleSession(Request $request, PackSession $session, PackSessionVisioService $visio)
     {
         $data = $request->validate(['scheduled_at' => 'required|date|after:now']);
         $session->loadMissing('pack');
@@ -44,8 +47,27 @@ class PackController extends Controller
         }
 
         $session->update(['scheduled_at' => $data['scheduled_at']]);
+        $visio->sync($session->fresh());
+        $session = $session->fresh(['pack.client', 'pack.offer', 'visioSession']);
+        $session->pack->client?->notify(new PackSessionScheduledNotification($session));
 
-        return response()->json(['status' => 200, 'session' => $session->fresh('pack')]);
+        SendExpoPushNotification::dispatch(
+            $session->pack->client_id,
+            'Nouvelle séance planifiée',
+            ($session->pack->offer?->title ?: 'Coaching GotFit').' · '.$session->scheduled_at->format('d/m/Y à H:i'),
+            [
+                'type' => 'pack_session',
+                'pack_id' => $session->pack_id,
+                'pack_session_id' => $session->id,
+                'visio_session_id' => $session->visio_session_id,
+            ]
+        );
+
+        return response()->json([
+            'status' => 200,
+            'message' => 'Séance planifiée. Le client a été notifié et la salle visio est prête.',
+            'session' => $session,
+        ]);
     }
 
     public function completeSession(Request $request, PackSession $session)
@@ -124,7 +146,12 @@ class PackController extends Controller
         return response()->json(['status' => 200, 'session' => $session->fresh('pack')]);
     }
 
-    public function cancelSession(Request $request, PackSession $session, PackPayoutService $payouts)
+    public function cancelSession(
+        Request $request,
+        PackSession $session,
+        PackPayoutService $payouts,
+        PackSessionVisioService $visio
+    )
     {
         $data = $request->validate(['reason' => 'nullable|string|max:2000']);
         $session->loadMissing('pack');
@@ -153,6 +180,7 @@ class PackController extends Controller
         ]);
 
         if (! $consumes) {
+            $visio->cancel($session);
             $session->update(['scheduled_at' => null]);
 
             return response()->json([

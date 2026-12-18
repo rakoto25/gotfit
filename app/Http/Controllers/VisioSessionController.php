@@ -27,6 +27,7 @@ class VisioSessionController extends Controller
             ])
             ->when(! $user || (! $user->hasRole('admin') && ! $request->boolean('mine')), function ($query) {
                 $query->whereNull('reservation_id')
+                    ->whereNull('pack_session_id')
                     ->whereIn('status', ['open', 'confirmed', 'live']);
             })
             ->when($request->filled('status'), function ($query) use ($request) {
@@ -247,7 +248,7 @@ class VisioSessionController extends Controller
             return response()->json(['status' => 403, 'message' => 'Accès réservé aux clients'], 403);
         }
 
-        if ($session->reservation_id) {
+        if ($session->reservation_id || $session->pack_session_id) {
             $reservation = Reservation::find($session->reservation_id);
 
             if (! $reservation || (int) $reservation->client_id !== (int) $user->id) {

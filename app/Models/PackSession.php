@@ -10,7 +10,7 @@ class PackSession extends Model
     use HasFactory;
 
     protected $fillable = [
-        'pack_id', 'sequence', 'amount_due', 'status', 'payout_status', 'scheduled_at', 'completed_at',
+        'pack_id', 'visio_session_id', 'sequence', 'amount_due', 'status', 'payout_status', 'scheduled_at', 'completed_at',
         'validation_deadline', 'validated_at', 'validated_by', 'disputed_at',
         'dispute_reason', 'stripe_transfer_id', 'transferred_at', 'payout_error',
     ];
@@ -25,6 +25,11 @@ class PackSession extends Model
     public function pack()
     {
         return $this->belongsTo(Pack::class);
+    }
+
+    public function visioSession()
+    {
+        return $this->belongsTo(VisioSession::class);
     }
 
     public function validator()

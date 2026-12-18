@@ -13,6 +13,7 @@ class VisioSession extends Model
 
     protected $fillable = [
         'reservation_id',
+        'pack_session_id',
         'annonce_id',
         'coach_id',
         'session_type',
@@ -59,6 +60,11 @@ class VisioSession extends Model
     public function reservation()
     {
         return $this->belongsTo(Reservation::class);
+    }
+
+    public function packSession()
+    {
+        return $this->belongsTo(PackSession::class);
     }
 
     public function annonce()
